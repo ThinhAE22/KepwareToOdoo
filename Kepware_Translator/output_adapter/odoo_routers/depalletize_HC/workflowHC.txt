@@ -1,0 +1,42 @@
+step 1 fetch order
+https://volare.beta.avoin.systems/json/2/mrp.production/search_read
+
+//find picking_ids
+{
+    "domain": [
+      ["product_id.name", "=", "Combined harvest"],
+      ["state", "in", ["confirmed", "progress"]]
+    ],
+    "fields": [
+      "id", "display_name", "product_qty", "qty_producing",
+      "state", "workorder_ids", "picking_ids", "move_raw_ids",
+      "backorder_sequence", "origin"
+    ],
+    "limit": 20
+  }
+
+
+step 2 find transfer and get the id
+https://volare.beta.avoin.systems/json/2/stock.picking/search_read
+
+{
+    "domain": [
+        ["move_ids.production_group_id.production_ids.id", "=", 81],
+        ["state", "not in", ["done", "cancel"]]
+    ],
+    "fields": ["id", "name", "state"]
+}
+
+step 3 send to t-one
+https://volare.beta.avoin.systems/json/2/stock.picking/button_t1_create_transport
+{
+    "ids": 32
+} //Step 2 id
+
+step 4 confirm done
+{
+    "ids": 32, // From step 2
+    "fields": ["state"]
+}
+
+step 5 from our currently step 4, all is trigger throught the initialize tag of the process

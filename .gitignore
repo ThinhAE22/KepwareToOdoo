@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+.env
+middleware.log
+middleware.log.*
+*.egg-info/

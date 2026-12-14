@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kepware-translator"
+version = "0.1.0"
+description = "UNS Gateway — bridges Kepware OPC-UA Server to PostgreSQL, Odoo, and MQTT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Volare BSF", email = "thinh.tran@volare.fi" },
+]
+dependencies = [
+    "fastapi>=0.100.0",
+    "uvicorn>=0.23.0",
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
+    "structlog>=23.0.0",
+    "PyYAML>=6.0",
+    "aiomqtt>=2.0.0",
+    "httpx>=0.27.0",
+    "psycopg[binary]>=3.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-asyncio>=0.21",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "input_adapter*",
+    "internal_logic*",
+    "output_adapter*",
+]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml"]

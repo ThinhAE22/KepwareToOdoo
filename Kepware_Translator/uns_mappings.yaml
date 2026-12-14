@@ -1,0 +1,756 @@
+# Hand-edited mapping table: Kepware tag path -> UNS topic + metadata.
+#
+# Loaded by Normalizer.from_yaml at startup. Each entry maps one
+# `kepware_path` to one `uns_topic` and carries the type / unit / CCP
+# bounds / staleness threshold needed by the normalizer and dashboard.
+#
+# When you change this file:
+#   - keep `uns_topic` values stable; downstream consumers (workflow
+#     classes, MQTT subscribers, dashboard) bind to the topic strings
+#     verbatim. Renaming a topic without updating its consumers is a
+#     silent break.
+#   - HMI / palletize / depalletize entries are grouped in blocks
+#     by station (palletize × 4 product variants incl. empty box
+#     pallet, depalletize HLF / HC). Tags route from the Siemens
+#     S1500 PLC over Kepware. Palletize production (LWT_WS.WS1, since
+#     2026-12-02) and incubation (LWT_WS.WS2, since 2026-12-03) use the
+#     REAL LWT_Data.LWT_dbWSData block; all other blocks are still on
+#     the simulated dbWeightStationDataSim.
+#   - PLACEHOLDER kepware_path values may exist for new trigger tags —
+#     those need confirmation from the floor / HMI engineer before
+#     Kepware can route messages onto those topics.
+#
+# An earlier scaffolding block of ~24 `Simulated.Sim.Siemens_S7.*`
+# entries (feed kitchen, box loading, rearing, harvest sieving,
+# post-processing dryer/press/bagger, frass, silos, grinder) was
+# removed on 2026-05-19 — those tags were never consumed by any
+# workflow or recorder. Restore from git history if a future
+# workflow needs them.
+#
+# (Earlier revisions of this header claimed the file was generated
+# from `config/signal_catalog.yaml` by a script in `scripts/`. Neither
+# the catalog nor the script exists in this repo — that was an
+# aspirational design that never landed. Edit this file directly.)
+
+mappings:
+
+  # ------------------------------------------------------------------
+  # Palletize PRODUCTION — REAL PLC tags (switched from the simulated
+  # dbWeightStationDataSim.rearingPalletProduction block on 2026-12-02).
+  # Source: Siemens S1500 PLC via Kepware IoT Gateway agent `pProduction`,
+  # struct LWT_Data.LWT_dbWSData.LWT_WS.WS1
+  #   WS1C = control bits, WS1G = RFID + weight.
+  #
+  # STATION WS1 (2026-12-03). Any palletize product can run on WS1 or WS2
+  # (Kepware agents pProduction / pIncubation / pEmptyBox push these same
+  # tags); WHAT is being made comes from the Openness selection tags
+  # (palletize_select/..., end of this file). The topic prefix + PG tables
+  # keep their historical product names. Workflow:
+  # palletize_station_workflow.py (dry run unless PALLETIZE_STATION_ODOO).
+  #
+  # Per pallet: xRobotPalDone -> xStrapDone -> RFID -> weight -> xAGV_Complete
+  #   start  (xRobotPalDone)  -> audit + one row to rearing_pallet_production.
+  #   middle (xStrapDone)     -> pick the oldest open MO (selected product,
+  #                              "Palletizing (WS1)"), queue the pallet, send
+  #                              its store transfer to T-ONE.
+  #   rfid / weight           -> PalletReadingRecorder -> pallet_readings
+  #                              (settled weight + RFID, one per pallet).
+  #   end    (xAGV_Complete)  -> finish the MO at the front of the queue with
+  #                              its RFID + weight (kg).
+  #   active (xStartStatus)   -> station status level. Audit only.
+  #
+  # Kepware scan rate is 1000 ms: PLC bits must stay high >= 1 scan or
+  # the rising edge can be missed.
+  # ------------------------------------------------------------------
+
+  # START — xRobotPalDone (BOOL pulse). Audit + summary row.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS1.WS1C.xRobotPalDone"
+    uns_topic: "volare/volare01/op/hmi01/palletize/start/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "xRobotPalDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize"
+    max_stale_s: 600
+
+  # MIDDLE — xStrapDone (BOOL pulse). Queue the pallet + MO, T-ONE request.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS1.WS1C.xStrapDone"
+    uns_topic: "volare/volare01/op/hmi01/palletize/middle/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "xStrapDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize"
+    max_stale_s: 600
+
+  # END — xAGV_Complete (BOOL pulse). Finish the front-of-queue MO.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS1.WS1C.xAGV_Complete"
+    uns_topic: "volare/volare01/op/hmi01/palletize/end/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "xAGV_Complete"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize"
+    max_stale_s: 600
+
+  # ACTIVE — xStartStatus (BOOL level, assumed station-running). Audit only.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS1.WS1C.xStartStatus"
+    uns_topic: "volare/volare01/op/hmi01/palletize/active/pv/value"
+    data_type: "BOOL"
+    plc_tag: "xStartStatus"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize"
+    max_stale_s: 600
+
+  # RFID — pallet RFID label; stamped onto the producing stock.lot.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS1.WS1G.sRFID"
+    uns_topic: "volare/volare01/op/hmi01/palletize/rfid/pv/value"
+    data_type: "STRING"
+    plc_tag: "sRFID"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize"
+    max_stale_s: 600
+
+  # WEIGHT — diWeight (DINT). kg = raw / 100 (raw 100 = 1.00 kg). Stays raw
+  # in the UNS; the pallet reading detector converts to kg (WS1 config in
+  # input_adapter/pallet_reading.py: ±0.1 kg for 5 s) and Odoo gets kg.
+  # Limits/tolerance below are in RAW units (legacy stabilized_values log).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS1.WS1G.diWeight"
+    uns_topic: "volare/volare01/op/hmi01/palletize/weight/pv/value"
+    data_type: "DINT"
+    unit: "0.01kg"
+    plc_tag: "diWeight"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize"
+    valid_min: 0
+    valid_max: 150000      # = 1500 kg
+    max_stale_s: 600
+    # Stabilization gate (StabilizedValueRecorder -> stabilized_values):
+    # ±200 raw (= ±2 kg) for 3 s, snapshot on the `middle` pulse (log only).
+    stability_tolerance: 200
+    stability_seconds: 3.0
+
+  # ------------------------------------------------------------------
+  # Pupae palletize HMI — SIMULATED tags, old 7-tag shape (Production moved to
+  # real LWT_WS tags 2026-12-02, Incubation 2026-12-03), separate UNS namespace slice.
+  # Wired to the "Rearing pallet pupae" Odoo product variant.
+  # ------------------------------------------------------------------
+
+  # qbNextTransfer pulse (rising edge) is the Odoo workflow trigger;
+  # ibPalletizeActivateWS level and qbPalletizeTrigger pulse are no
+  # longer consumed by the workflow (audit only). See Production block
+  # for the full rationale.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingPalletPupae.qbPalletizeTrigger"
+    uns_topic: "volare/volare01/op/hmi01/palletize_pupae/trigger/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbPalletizeTrigger"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_pupae"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingPalletPupae.qbPalletizeDone"
+    uns_topic: "volare/volare01/op/hmi01/palletize_pupae/done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbPalletizeDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_pupae"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingPalletPupae.qbNextTransfer"
+    uns_topic: "volare/volare01/op/hmi01/palletize_pupae/next_transfer/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbNextTransfer"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_pupae"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingPalletPupae.ibPalletizeActivateWS"
+    uns_topic: "volare/volare01/op/hmi01/palletize_pupae/active/pv/value"
+    data_type: "BOOL"
+    plc_tag: "ibPalletizeActivateWS"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_pupae"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingPalletPupae.iPalletizeCount"
+    uns_topic: "volare/volare01/op/hmi01/palletize_pupae/count/cmd/value"
+    data_type: "INT"
+    plc_tag: "iPalletizeCount"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_pupae"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingPalletPupae.sPalletizeRFID"
+    uns_topic: "volare/volare01/op/hmi01/palletize_pupae/rfid/pv/value"
+    data_type: "STRING"
+    plc_tag: "sPalletizeRFID"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_pupae"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingPalletPupae.lrPalletizeWeight"
+    uns_topic: "volare/volare01/op/hmi01/palletize_pupae/weight/pv/value"
+    data_type: "REAL"
+    unit: "kg"
+    plc_tag: "lrPalletizeWeight"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_pupae"
+    valid_min: 0.0
+    valid_max: 1500.0
+    max_stale_s: 600
+    # Stabilization gate (StabilizedValueRecorder -> stabilized_values).
+    stability_tolerance: 2.0
+    stability_seconds: 3.0
+
+  # ------------------------------------------------------------------
+  # Palletize INCUBATION — REAL PLC tags (switched from the simulated
+  # dbWeightStationDataSim.rearingPalletIncubation block on 2026-12-03).
+  # Source: Siemens S1500 PLC via Kepware IoT Gateway agent `pIncubation`,
+  # struct LWT_Data.LWT_dbWSData.LWT_WS.WS2
+  #   WS2CO = control bits, WS2G = RFID + weight.
+  #   (Note: WS2 names its control folder WS2CO, not WS2C as on WS1.)
+  # Despite the prefix name this is STATION WS2: same flow as the WS1 block
+  # above (Openness selection decides the product; MOs with operation type
+  # "Palletizing (WS2)"), identical PLC tag names and roles:
+  #   start  (xRobotPalDone)  -> audit + one row to rearing_pallet_incubation.
+  #   middle (xStrapDone)     -> queue pallet + MO, send store transfer to T-ONE.
+  #   rfid / weight           -> PalletReadingRecorder -> pallet_readings.
+  #   end    (xAGV_Complete)  -> finish the front-of-queue MO (RFID + kg).
+  #   active (xStartStatus)   -> station status level. Audit only.
+  # No count tag on the real block (iPalletizeCount dropped).
+  # ------------------------------------------------------------------
+
+  # START — xRobotPalDone (BOOL pulse). Audit + summary row.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS2.WS2CO.xRobotPalDone"
+    uns_topic: "volare/volare01/op/hmi01/palletize_incubation/start/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "xRobotPalDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_incubation"
+    max_stale_s: 600
+
+  # MIDDLE — xStrapDone (BOOL pulse). Queue the pallet + MO, T-ONE request.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS2.WS2CO.xStrapDone"
+    uns_topic: "volare/volare01/op/hmi01/palletize_incubation/middle/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "xStrapDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_incubation"
+    max_stale_s: 600
+
+  # END — xAGV_Complete (BOOL pulse). Finish the front-of-queue MO.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS2.WS2CO.xAGV_Complete"
+    uns_topic: "volare/volare01/op/hmi01/palletize_incubation/end/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "xAGV_Complete"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_incubation"
+    max_stale_s: 600
+
+  # ACTIVE — xStartStatus (BOOL level, assumed station-running). Audit only.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS2.WS2CO.xStartStatus"
+    uns_topic: "volare/volare01/op/hmi01/palletize_incubation/active/pv/value"
+    data_type: "BOOL"
+    plc_tag: "xStartStatus"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_incubation"
+    max_stale_s: 600
+
+  # RFID — pallet RFID label; stamped onto the producing stock.lot.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS2.WS2G.sRFID"
+    uns_topic: "volare/volare01/op/hmi01/palletize_incubation/rfid/pv/value"
+    data_type: "STRING"
+    plc_tag: "sRFID"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_incubation"
+    max_stale_s: 600
+
+  # WEIGHT — diWeight (DINT, Kepware "Long"). WS2 scale: kg = raw / 10
+  # (raw 10 = 1.0 kg) — NOT the same as WS1 (raw / 100). Stays raw in the
+  # UNS; the pallet reading detector converts to kg (WS2 config: ±1.0 kg for
+  # 5 s) and Odoo gets kg. Limits/tolerance below are in RAW units.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.LWT_Data.LWT_dbWSData.LWT_WS.WS2.WS2G.diWeight"
+    uns_topic: "volare/volare01/op/hmi01/palletize_incubation/weight/pv/value"
+    data_type: "DINT"
+    unit: "0.1kg"
+    plc_tag: "diWeight"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_incubation"
+    valid_min: 0
+    valid_max: 15000       # = 1500 kg
+    max_stale_s: 600
+    # Stabilization gate (StabilizedValueRecorder -> stabilized_values):
+    # ±20 raw (= ±2 kg) for 3 s, snapshot on the `middle` pulse (log only).
+    stability_tolerance: 20
+    stability_seconds: 3.0
+  # ------------------------------------------------------------------
+  # Empty box pallet palletize HMI — same shape as Production, separate
+  # UNS namespace. Wired to the "Empty Box pallet" Odoo product.
+  #
+  # kepware_path confirmed 2026-07-20 against Kepware Server 7 config
+  # (IoT Gateway agent `emptyBox`, struct dbWeightStationDataSim.emptyBoxPallet).
+  # Odoo product "Empty Box pallet" confirmed via API 2026-07-20
+  # (product.product id 71, BOM-EP1 WS3, qty 1).
+  # ------------------------------------------------------------------
+
+  # qbNextTransfer pulse (rising edge) is the Odoo workflow trigger;
+  # ibPalletizeActivateWS level and qbPalletizeTrigger pulse are audit
+  # only. See Production block for the full rationale.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.emptyBoxPallet.qbPalletizeTrigger"
+    uns_topic: "volare/volare01/op/hmi01/palletize_empty_box/trigger/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbPalletizeTrigger"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_empty_box"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.emptyBoxPallet.qbPalletizeDone"
+    uns_topic: "volare/volare01/op/hmi01/palletize_empty_box/done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbPalletizeDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_empty_box"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.emptyBoxPallet.qbNextTransfer"
+    uns_topic: "volare/volare01/op/hmi01/palletize_empty_box/next_transfer/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbNextTransfer"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_empty_box"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.emptyBoxPallet.ibPalletizeActivateWS"
+    uns_topic: "volare/volare01/op/hmi01/palletize_empty_box/active/pv/value"
+    data_type: "BOOL"
+    plc_tag: "ibPalletizeActivateWS"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_empty_box"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.emptyBoxPallet.iPalletizeCount"
+    uns_topic: "volare/volare01/op/hmi01/palletize_empty_box/count/cmd/value"
+    data_type: "INT"
+    plc_tag: "iPalletizeCount"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_empty_box"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.emptyBoxPallet.sPalletizeRFID"
+    uns_topic: "volare/volare01/op/hmi01/palletize_empty_box/rfid/pv/value"
+    data_type: "STRING"
+    plc_tag: "sPalletizeRFID"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_empty_box"
+    max_stale_s: 600
+
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.emptyBoxPallet.lrPalletizeWeight"
+    uns_topic: "volare/volare01/op/hmi01/palletize_empty_box/weight/pv/value"
+    data_type: "REAL"
+    unit: "kg"
+    plc_tag: "lrPalletizeWeight"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_empty_box"
+    valid_min: 0.0
+    valid_max: 1500.0
+    max_stale_s: 600
+    # Stabilization gate (StabilizedValueRecorder -> stabilized_values).
+    stability_tolerance: 2.0
+    stability_seconds: 3.0
+
+  # ------------------------------------------------------------------
+  # Depalletize HLF (Harvest Larvae & Frass) HMI — per-pulse workflow.
+  #
+  # Workflow trigger model (2026-05-19 rework, mirrors palletize):
+  #   next_transfer/cmd (PULSE, rising edge) is THE Odoo workflow trigger.
+  #   Operator stages RFID + weight for one pallet, performs the
+  #   physical depal + transfer, presses qbNextTransfer once. On rising
+  #   edge, middleware queries `depalletize_hlf_changes` for the latest
+  #   RFID + weight rows since the previous pulse and drives all 3 HLF
+  #   stages (bind lot, finish WO, create EP lot, mark_done, validate
+  #   downstream picking) atomically for ONE MO (qty=1). No backorder
+  #   chain (single-MO model since 2026-06-17).
+  #
+  #   Important: picking validation happens at pulse-close time, NOT
+  #   after physical transfer. The operator must press qbNextTransfer
+  #   only AFTER the transfer is physically complete — the workflow
+  #   trusts that signal.
+  #
+  # 1 trigger pulse + 2 audit-only pulses + 1 audit-only level + 3 staged
+  # values (see output_adapter/odoo_routers/workflows/depalletize_HLF_workflow.py):
+  #
+  #   - next_transfer/cmd  (BOOL, pulse)   -> WORKFLOW TRIGGER. Rising edge
+  #                                            closes one pallet.
+  #   - active/pv          (BOOL, LEVEL)   -> Audit only. Recorded by
+  #                                            DepalletizeHLFChangeRecorder.
+  #   - trigger/cmd        (BOOL, pulse)   -> Audit only. DepalletizeHLFRecorder
+  #                                            still writes one summary row per press.
+  #   - done/cmd           (BOOL, pulse)   -> Audit only.
+  #   - count/cmd          (INT, staged)   -> Audit only.
+  #   - rfid/pv            (STRING, staged) -> latest staged RFID at pulse time.
+  #   - weight/pv          (REAL,   staged) -> latest staged weight at pulse time;
+  #                                            written on lot.weight_end.
+  #
+  # Operator flow (one press per pallet):
+  #   1. Stage RFID + weight for one pallet at the depal scale.
+  #   2. Perform physical depal + transfer.
+  #   3. Press qbNextTransfer. Workflow closes the MO for that pallet.
+  #   4. Repeat for the next pallet.
+  #
+  # PLC convention (mirrors palletize):
+  #   q-prefixed tags (qb*) are operator-press pulses (audit-only now);
+  #   i-prefixed tags (i*, ib*) are PLC-driven levels or staged values.
+  # ------------------------------------------------------------------
+
+  # hmi_depalletize_HLF_active — BOOL LEVEL. Audit-only since 2026-05-19
+  # (workflow trigger moved to qbNextTransfer rising edge). Still
+  # recorded to the change-log by DepalletizeHLFChangeRecorder so
+  # operators can see when a staging session was open.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHLFDepalletize.ibDepalletizeActivateWS"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HLF/active/pv/value"
+    data_type: "BOOL"
+    plc_tag: "ibDepalletizeActivateWS"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HLF"
+    max_stale_s: 600
+
+  # hmi_depalletize_HLF_trigger — BOOL pulse. NO LONGER the Odoo workflow
+  # trigger (live workflow fires on qbNextTransfer rising edge since
+  # 2026-05-19). Still useful for audit: DepalletizeHLFRecorder writes
+  # one row to `depalletize_hlf` per rising edge, and
+  # DepalletizeHLFChangeRecorder logs every value change to the audit table.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHLFDepalletize.qbDepalletizeTrigger"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HLF/trigger/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbDepalletizeTrigger"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HLF"
+    max_stale_s: 600
+
+  # hmi_depalletize_HLF_done — BOOL pulse. NO LONGER CONSUMED by the Odoo
+  # workflow (stage collapsed into the per-pulse close since 2026-05-19). Audit only.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHLFDepalletize.qbDepalletizeDone"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HLF/done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbDepalletizeDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HLF"
+    max_stale_s: 600
+
+  # hmi_depalletize_HLF_next_transfer — BOOL pulse. THIS IS THE ODOO
+  # WORKFLOW TRIGGER (since 2026-05-19). Rising edge closes ONE pallet:
+  # DepalletizeHLFWorkflow reads the latest RFID + weight from the
+  # change-log since the previous pulse and runs all 3 HLF stages
+  # (bind lot, mark_done, validate downstream picking) via the
+  # backorder chain. Operator must press only AFTER physical transfer
+  # is complete — the workflow validates pickings on close.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHLFDepalletize.qbNextTransfer"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HLF/next_transfer/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbNextTransfer"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HLF"
+    max_stale_s: 600
+
+  # hmi_depalletize_HLF_count — INT. NO LONGER CONSUMED by the Odoo workflow.
+  # Each qbNextTransfer pulse closes one pallet; no batch count is needed. Audit only.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHLFDepalletize.iDepalletizeCount"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HLF/count/cmd/value"
+    data_type: "INT"
+    plc_tag: "iDepalletizeCount"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HLF"
+    max_stale_s: 600
+
+  # hmi_depalletize_HLF_rfid — RFID label scanned at the depal scale; staged for trigger.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHLFDepalletize.sDepalletizeRFID"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HLF/rfid/pv/value"
+    data_type: "STRING"
+    plc_tag: "sDepalletizeRFID"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HLF"
+    max_stale_s: 600
+
+  # hmi_depalletize_HLF_weight — depal-scale reading; staged for trigger,
+  # written to lot.weight_end during stage 1.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHLFDepalletize.lrDepalletizeWeight"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HLF/weight/pv/value"
+    data_type: "REAL"
+    unit: "kg"
+    plc_tag: "lrDepalletizeWeight"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HLF"
+    valid_min: 0.0
+    valid_max: 1500.0
+    max_stale_s: 600
+    # Stabilization gate (StabilizedValueRecorder -> stabilized_values).
+    stability_tolerance: 2.0
+    stability_seconds: 3.0
+
+  # ------------------------------------------------------------------
+  # Depalletize HC (Combined Harvest, BOM-004to008) HMI — session-bracketed
+  # workflow. Real PLC block: dbWeightStationDataSim.rearingHCDepalletize
+  # (confirmed from the Kepware Server 7 config, 2026-07-21).
+  #
+  # Model (reworked 2026-07-21 — see workflows/depalletize_HC_workflow.py):
+  # "log everything, close on the WS session bracket." The Odoo side stays a
+  # SINGLE "Combined harvest" MO with 5 workorders. `active` brackets one
+  # session; every other tag is AUDIT-ONLY (logged by the PostgresRouter HC
+  # recorders, never drives Odoo directly).
+  #   - active/pv (ibDepalletizeActivateWS, BOOL) — the session bracket.
+  #     RISING = session start (pin MO, assign, qty_producing, T-ONE pull-in).
+  #     FALLING = run the full close (WO1 -> bind ALL session RFID lots ->
+  #     WO2-5 -> by-product lots -> mark_done). Sourced from Postgres.
+  #   - rfid/pv (sDepalletizeRFID, STRING) — one rearing-pallet RFID per batch.
+  #   - weight/pv (lrDepalletizeWeight, REAL) — per-batch weight (logged; HC
+  #     does not stamp weight to Odoo today).
+  #   - batch_done/cmd (qbBatchDone, BOOL) — the BATCH DIVIDER. One rising edge
+  #     per rearing pallet consumed; separates batches within the session.
+  #   - thermal_drying/pv (lrThermalDrying, REAL) — thermal-drying QC value
+  #     (temperature). Logged; QC is entered by the operator in Odoo's UI.
+  #   - next_transfer / trigger / done / thermal_drying_done / press_done /
+  #     filter_done / frass_done — audit-only bookkeeping/stage pulses.
+  #   - count/cmd (iDepalletizeCount, INT) — audit-only pallet count.
+  #
+  # Two audit tables (PostgresRouter): the depal-side topics (rfid, weight,
+  # next_transfer, active, trigger, done, count) log to `depalletize_hc`; the
+  # thermal/batch-side topics (thermal_drying, thermal_drying_done, press_done,
+  # filter_done, frass_done, batch_done) log to `depalletize_hc_batch`.
+  # ------------------------------------------------------------------
+
+  # hmi_depalletize_HC_active — WS session bracket. Rising = session start
+  # (pin MO + T-ONE pull-in); falling = run the full MO close.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.ibDepalletizeActivateWS"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/active/pv/value"
+    data_type: "BOOL"
+    plc_tag: "ibDepalletizeActivateWS"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_count — pallet count (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.iDepalletizeCount"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/count/cmd/value"
+    data_type: "INT"
+    plc_tag: "iDepalletizeCount"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_weight — per-batch rearing-pallet weight. Logged to
+  # depalletize_hc; HC does not stamp weight to Odoo today.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.lrDepalletizeWeight"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/weight/pv/value"
+    data_type: "REAL"
+    unit: "kg"
+    plc_tag: "lrDepalletizeWeight"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    valid_min: 0.0
+    valid_max: 1500.0
+    max_stale_s: 600
+    # Stabilization gate (optional per-batch settled-weight row; gated on
+    # batch_done in StabilizedValueRecorder).
+    stability_tolerance: 2.0
+    stability_seconds: 3.0
+
+  # hmi_depalletize_HC_rfid — one rearing-pallet RFID label per batch.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.sDepalletizeRFID"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/rfid/pv/value"
+    data_type: "STRING"
+    plc_tag: "sDepalletizeRFID"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_next_transfer — transfer pulse (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbNextTransfer"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/next_transfer/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbNextTransfer"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_trigger — start/disassemble pulse (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbDepalletizeTrigger"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/trigger/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbDepalletizeTrigger"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_done — overall depalletize done (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbDepalletizeDone"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbDepalletizeDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_thermal_drying — thermal-drying QC value (temperature).
+  # Logged to depalletize_hc_batch; QC is entered by the operator in Odoo.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.lrThermalDrying"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/thermal_drying/pv/value"
+    data_type: "REAL"
+    plc_tag: "lrThermalDrying"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_thermal_drying_done — WO2 thermal-drying done (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbThermalDryingDone"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/thermal_drying_done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbThermalDryingDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_press_done — WO3 press & extract done (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbPressExtractingDone"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/press_done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbPressExtractingDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_filter_done — WO4 filter done (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbFilterDone"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/filter_done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbFilterDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_frass_done — WO5 frass treatment done (audit-only).
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbFrassTreatmentDone"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/frass_done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbFrassTreatmentDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # hmi_depalletize_HC_batch_done — BATCH DIVIDER. One rising edge per rearing
+  # pallet consumed; separates batches within the session.
+  - kepware_path: "MainAutomation.S1500.ServerInterfaces.Server interface_1.dbWeightStationDataSim.rearingHCDepalletize.qbBatchDone"
+    uns_topic: "volare/volare01/op/hmi01/depalletize_HC/batch_done/cmd/value"
+    data_type: "BOOL"
+    plc_tag: "qbBatchDone"
+    area: "op"
+    equipment: "hmi01"
+    device: "depalletize_HC"
+    max_stale_s: 600
+
+  # ------------------------------------------------------------------
+  # PALLETIZE SELECTION — TIA Openness level BOOLs (stay on while selected).
+  # One product at a time across the line: exactly ONE product BOOL on, plus
+  # the BOOL of every station taking part. Read by
+  # palletize_station_workflow.py at strap / AGV time; invalid selection ->
+  # nothing happens (palletize_selection_invalid).
+  #
+  # PLACEHOLDER kepware_path values — the Openness tags don't exist yet.
+  # Replace each path with the real one (via a separate Kepware IoT agent;
+  # the agent name doesn't matter to the middleware). Topics stay as they are.
+  # ------------------------------------------------------------------
+
+  - kepware_path: "PLACEHOLDER.PalletizeSelection.product.production"
+    uns_topic: "volare/volare01/op/hmi01/palletize_select/product/production/pv/value"
+    data_type: "BOOL"
+    plc_tag: "PLACEHOLDER_product_production"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_select"
+    max_stale_s: 86400
+
+  - kepware_path: "PLACEHOLDER.PalletizeSelection.product.incubation"
+    uns_topic: "volare/volare01/op/hmi01/palletize_select/product/incubation/pv/value"
+    data_type: "BOOL"
+    plc_tag: "PLACEHOLDER_product_incubation"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_select"
+    max_stale_s: 86400
+
+  - kepware_path: "PLACEHOLDER.PalletizeSelection.product.pupae"
+    uns_topic: "volare/volare01/op/hmi01/palletize_select/product/pupae/pv/value"
+    data_type: "BOOL"
+    plc_tag: "PLACEHOLDER_product_pupae"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_select"
+    max_stale_s: 86400
+
+  - kepware_path: "PLACEHOLDER.PalletizeSelection.product.empty_box"
+    uns_topic: "volare/volare01/op/hmi01/palletize_select/product/empty_box/pv/value"
+    data_type: "BOOL"
+    plc_tag: "PLACEHOLDER_product_empty_box"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_select"
+    max_stale_s: 86400
+
+  - kepware_path: "PLACEHOLDER.PalletizeSelection.station.ws1"
+    uns_topic: "volare/volare01/op/hmi01/palletize_select/station/ws1/pv/value"
+    data_type: "BOOL"
+    plc_tag: "PLACEHOLDER_station_ws1"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_select"
+    max_stale_s: 86400
+
+  - kepware_path: "PLACEHOLDER.PalletizeSelection.station.ws2"
+    uns_topic: "volare/volare01/op/hmi01/palletize_select/station/ws2/pv/value"
+    data_type: "BOOL"
+    plc_tag: "PLACEHOLDER_station_ws2"
+    area: "op"
+    equipment: "hmi01"
+    device: "palletize_select"
+    max_stale_s: 86400
